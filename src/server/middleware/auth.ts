@@ -58,7 +58,10 @@ export function hashToken(token: string): string {
 }
 
 export function setAuthCookies(res: Response, accessToken: string, refreshToken: string): void {
-  const isSecure = process.env.NODE_ENV === 'production' || Boolean(process.env.APP_URL?.startsWith('https://'));
+  const isSecure =
+    process.env.NODE_ENV === 'production' ||
+    Boolean(process.env.VERCEL) ||
+    Boolean(process.env.APP_URL?.startsWith('https://'));
   const baseAttrs = isSecure
     ? 'HttpOnly; Secure; SameSite=None; Partitioned; Path=/'
     : 'HttpOnly; SameSite=Lax; Path=/';
@@ -70,7 +73,10 @@ export function setAuthCookies(res: Response, accessToken: string, refreshToken:
 }
 
 export function clearAuthCookies(res: Response): void {
-  const isSecure = process.env.NODE_ENV === 'production' || Boolean(process.env.APP_URL?.startsWith('https://'));
+  const isSecure =
+    process.env.NODE_ENV === 'production' ||
+    Boolean(process.env.VERCEL) ||
+    Boolean(process.env.APP_URL?.startsWith('https://'));
   const baseAttrs = isSecure
     ? 'HttpOnly; Secure; SameSite=None; Partitioned; Path=/'
     : 'HttpOnly; SameSite=Lax; Path=/';

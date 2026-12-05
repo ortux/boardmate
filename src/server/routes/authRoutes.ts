@@ -51,6 +51,12 @@ authRouter.post('/auth/register', async (req, res: Response) => {
 
     return res.status(201).json({ user, profile, settings, accessToken });
   } catch (error) {
+    if (error instanceof Error && error.message === 'DATABASE_NOT_CONFIGURED') {
+      return res.status(503).json({
+        error:
+          'Database is not configured on this server. Add DATABASE_URL (or SQL_HOST, SQL_USER, SQL_PASSWORD, SQL_DB_NAME) in Vercel Environment Variables, or try Demo Mode.',
+      });
+    }
     console.error('Register error:', error);
     return res.status(500).json({ error: 'Unable to complete registration right now.' });
   }
@@ -95,6 +101,12 @@ authRouter.post('/auth/login', async (req, res: Response) => {
 
     return res.json({ user, profile, settings, accessToken });
   } catch (error) {
+    if (error instanceof Error && error.message === 'DATABASE_NOT_CONFIGURED') {
+      return res.status(503).json({
+        error:
+          'Database is not configured on this server. Add DATABASE_URL (or SQL_HOST, SQL_USER, SQL_PASSWORD, SQL_DB_NAME) in Vercel Environment Variables, or try Demo Mode.',
+      });
+    }
     console.error('Login error:', error);
     return res.status(500).json({ error: 'Unable to sign in right now.' });
   }
