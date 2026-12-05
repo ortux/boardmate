@@ -1,0 +1,6 @@
+{
+  "name": "BoardMate",
+  "description": "Plan Smart. Prepare Better. Score Higher. Smart board examination tracking and preparation platform for CBSE, ICSE, ISC, and state board students in Classes 10 and 12.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
