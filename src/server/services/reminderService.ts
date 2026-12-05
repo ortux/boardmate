@@ -1,4 +1,11 @@
 import { diffDays, getTodayIso } from '../../lib/plannerEngine.ts';
+import {
+  Chapter,
+  Examination,
+  ImportantDate,
+  StudyPlan,
+  UserSettings,
+} from '../../types/boardmate.ts';
 import { chapterRepository } from '../repositories/chapterRepository.ts';
 import { eventRepository } from '../repositories/eventRepository.ts';
 import { examRepository } from '../repositories/examRepository.ts';
@@ -6,19 +13,38 @@ import { notificationRepository } from '../repositories/notificationRepository.t
 import { profileRepository } from '../repositories/profileRepository.ts';
 import { studyPlanRepository } from '../repositories/studyPlanRepository.ts';
 
+export interface ReminderPrefetchedData {
+  settings: UserSettings;
+  exams: Examination[];
+  events: ImportantDate[];
+  chapters: Chapter[];
+  todayPlan: StudyPlan | null;
+}
+
 /**
  * Deterministic reminder synchronization service.
  * Scans upcoming exams, important dates, chapter deadlines, and today's study plan
  * to generate deduplicated persistent notifications in PostgreSQL.
  */
-export async function syncUserReminders(userId: string): Promise<void> {
-  const [settings, exams, events, chapters, todayPlan] = await Promise.all([
-    profileRepository.getSettings(userId),
-    examRepository.findAllByUser(userId),
-    eventRepository.findAllByUser(userId),
-    chapterRepository.findAllByUser(userId),
-    studyPlanRepository.getPlanForDate(userId, getTodayIso()),
-  ]);
+export async function syncUserReminders(
+  userId: string,
+  prefetched?: ReminderPrefetchedData
+): Promise<void> {
+  const [settings, exams, events, chapters, todayPlan] = prefetched
+    ? [
+        prefetched.settings,
+        prefetched.exams,
+        prefetched.events,
+        prefetched.chapters,
+        prefetched.todayPlan,
+      ]
+    : await Promise.all([
+        profileRepository.getSettings(userId),
+        examRepository.findAllByUser(userId),
+        eventRepository.findAllByUser(userId),
+        chapterRepository.findAllByUser(userId),
+        studyPlanRepository.getPlanForDate(userId, getTodayIso()),
+      ]);
 
   if (!settings.notificationsEnabled) return;
   const prefs = settings.reminderPreferences;

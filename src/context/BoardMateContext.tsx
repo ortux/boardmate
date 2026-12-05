@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { toast } from 'sonner';
 import {
@@ -333,51 +333,67 @@ export const BoardMateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setServerAnalytics(null);
   }, []);
 
+  const inFlightWorkspaceLoad = useRef<{ userId: string; promise: Promise<void> } | null>(null);
+
   const loadAuthenticatedWorkspace = useCallback(async (userId: string) => {
-    setLoadingData(true);
-    // Hydrate from localStorage cache first for instant perceived speed while PostgreSQL responds
-    const cachedExams = examStorage.getCached(userId);
-    const cachedSubjects = subjectStorage.getCached(userId);
-    const cachedChapters = chapterStorage.getCached(userId);
-    if (cachedExams) setExams(cachedExams);
-    if (cachedSubjects) setSubjects(cachedSubjects);
-    if (cachedChapters) setChapters(cachedChapters);
-
-    try {
-      const [subjRes, examRes, eventRes, planRes, notifRes, analyticsRes] = await Promise.all([
-        apiFetch<{ subjects: Subject[]; chapters: Chapter[] }>('/api/subjects'),
-        apiFetch<{ exams: Examination[] }>('/api/exams'),
-        apiFetch<{ events: ImportantDate[] }>('/api/events'),
-        apiFetch<{ plan: StudyPlan; history: StudyTask[] }>('/api/study-plan/today'),
-        apiFetch<{ notifications: NotificationItem[] }>('/api/notifications'),
-        apiFetch<DashboardAnalytics>('/api/analytics/dashboard'),
-      ]);
-
-      // PostgreSQL is always authoritative; reconcile and update cache
-      const nextSubjects = cacheManager.mergeWithServerAuthority(subjRes.subjects, cachedSubjects);
-      const nextChapters = cacheManager.mergeWithServerAuthority(subjRes.chapters, cachedChapters);
-      const nextExams = cacheManager.mergeWithServerAuthority(examRes.exams, cachedExams);
-
-      setSubjects(nextSubjects);
-      setChapters(nextChapters);
-      setExams(nextExams);
-      setEvents(eventRes.events);
-      setStudyPlan(planRes.plan);
-      setCompletedHistory(planRes.history || []);
-      setNotifications(notifRes.notifications);
-      setServerAnalytics(analyticsRes);
-
-      subjectStorage.saveCached(userId, nextSubjects);
-      chapterStorage.saveCached(userId, nextChapters);
-      examStorage.saveCached(userId, nextExams);
-    } catch (error) {
-      console.error('Failed to sync workspace from PostgreSQL:', error);
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        toast.info('Offline mode: showing cached preparation data.');
-      }
-    } finally {
-      setLoadingData(false);
+    if (inFlightWorkspaceLoad.current && inFlightWorkspaceLoad.current.userId === userId) {
+      return inFlightWorkspaceLoad.current.promise;
     }
+
+    const loadPromise = (async () => {
+      setLoadingData(true);
+      // Hydrate from localStorage cache first for instant perceived speed while PostgreSQL responds
+      const cachedExams = examStorage.getCached(userId);
+      const cachedSubjects = subjectStorage.getCached(userId);
+      const cachedChapters = chapterStorage.getCached(userId);
+      if (cachedExams) setExams(cachedExams);
+      if (cachedSubjects) setSubjects(cachedSubjects);
+      if (cachedChapters) setChapters(cachedChapters);
+
+      try {
+        const workspace = await apiFetch<{
+          subjects: Subject[];
+          chapters: Chapter[];
+          exams: Examination[];
+          events: ImportantDate[];
+          plan: StudyPlan;
+          history: StudyTask[];
+          notifications: NotificationItem[];
+          analytics: DashboardAnalytics;
+        }>('/api/workspace');
+
+        // PostgreSQL is always authoritative; reconcile and update cache
+        const nextSubjects = cacheManager.mergeWithServerAuthority(workspace.subjects, cachedSubjects);
+        const nextChapters = cacheManager.mergeWithServerAuthority(workspace.chapters, cachedChapters);
+        const nextExams = cacheManager.mergeWithServerAuthority(workspace.exams, cachedExams);
+
+        setSubjects(nextSubjects);
+        setChapters(nextChapters);
+        setExams(nextExams);
+        setEvents(workspace.events);
+        setStudyPlan(workspace.plan);
+        setCompletedHistory(workspace.history || []);
+        setNotifications(workspace.notifications);
+        setServerAnalytics(workspace.analytics);
+
+        subjectStorage.saveCached(userId, nextSubjects);
+        chapterStorage.saveCached(userId, nextChapters);
+        examStorage.saveCached(userId, nextExams);
+      } catch (error) {
+        console.error('Failed to sync workspace from PostgreSQL:', error);
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          toast.info('Offline mode: showing cached preparation data.');
+        }
+      } finally {
+        setLoadingData(false);
+        if (inFlightWorkspaceLoad.current?.userId === userId) {
+          inFlightWorkspaceLoad.current = null;
+        }
+      }
+    })();
+
+    inFlightWorkspaceLoad.current = { userId, promise: loadPromise };
+    return loadPromise;
   }, []);
 
   // Flush queued offline mutations once connectivity returns

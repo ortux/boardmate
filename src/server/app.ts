@@ -12,6 +12,7 @@ import { examRouter } from './routes/examRoutes.ts';
 import { notificationRouter } from './routes/notificationRoutes.ts';
 import { studyPlanRouter } from './routes/studyPlanRoutes.ts';
 import { subjectRouter } from './routes/subjectRoutes.ts';
+import { workspaceRouter } from './routes/workspaceRoutes.ts';
 
 dotenv.config();
 
@@ -103,6 +104,7 @@ export function createApiApp(): express.Express {
 
   // Mount REST API routers
   app.use('/api', authRouter);
+  app.use('/api', workspaceRouter);
   app.use('/api', examRouter);
   app.use('/api', eventRouter);
   app.use('/api', subjectRouter);

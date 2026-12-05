@@ -6,24 +6,48 @@ import { examRepository } from '../repositories/examRepository.ts';
 import { profileRepository } from '../repositories/profileRepository.ts';
 import { studyPlanRepository } from '../repositories/studyPlanRepository.ts';
 import { subjectRepository } from '../repositories/subjectRepository.ts';
+import {
+  Chapter,
+  Examination,
+  StudentProfile,
+  StudyPlan,
+  Subject,
+} from '../../types/boardmate.ts';
 import { createStudyTaskSchema, updateStudyTaskSchema } from '../validators/schemas.ts';
 
 export const studyPlanRouter = Router();
 studyPlanRouter.use(requireAuth);
 
-async function buildOrGenerateTodayPlan(userId: string, forceRegenerate: boolean) {
+export interface TodayPlanPrefetchedData {
+  existingPlan?: StudyPlan | null;
+  profile: StudentProfile;
+  exams: Examination[];
+  subjects: Subject[];
+  chapters: Chapter[];
+}
+
+export async function buildOrGenerateTodayPlan(
+  userId: string,
+  forceRegenerate: boolean,
+  prefetched?: TodayPlanPrefetchedData
+): Promise<StudyPlan> {
   const todayIso = getTodayIso();
   if (!forceRegenerate) {
-    const existing = await studyPlanRepository.getPlanForDate(userId, todayIso);
+    const existing =
+      prefetched && prefetched.existingPlan !== undefined
+        ? prefetched.existingPlan
+        : await studyPlanRepository.getPlanForDate(userId, todayIso);
     if (existing && existing.tasks.length > 0) return existing;
   }
 
-  const [profile, exams, subjects, chapters] = await Promise.all([
-    profileRepository.getProfile(userId),
-    examRepository.findAllByUser(userId),
-    subjectRepository.findAllByUser(userId),
-    chapterRepository.findAllByUser(userId),
-  ]);
+  const [profile, exams, subjects, chapters] = prefetched
+    ? [prefetched.profile, prefetched.exams, prefetched.subjects, prefetched.chapters]
+    : await Promise.all([
+        profileRepository.getProfile(userId),
+        examRepository.findAllByUser(userId),
+        subjectRepository.findAllByUser(userId),
+        chapterRepository.findAllByUser(userId),
+      ]);
 
   const draft = generateDailyStudyPlanDraft({
     exams,

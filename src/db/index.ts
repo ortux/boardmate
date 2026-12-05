@@ -28,14 +28,16 @@ export const createPool = (): PgPool => {
       });
     } else {
       const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+      const isServerless = Boolean(process.env.VERCEL);
       global._postgresPool = new Pool({
         connectionString,
         ssl: connectionString && !connectionString.includes('localhost')
           ? { rejectUnauthorized: false }
           : undefined,
-        max: process.env.VERCEL ? 5 : 10,
-        idleTimeoutMillis: 30000,
+        max: isServerless ? 1 : 10,
+        idleTimeoutMillis: isServerless ? 5000 : 30000,
         connectionTimeoutMillis: 15000,
+        allowExitOnIdle: isServerless,
       });
     }
 
@@ -49,6 +51,42 @@ export const createPool = (): PgPool => {
 export const pool = createPool();
 export const db = drizzle(pool, { schema });
 
+function isTransientConnectionError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as { code?: string; message?: string };
+  if (err.code === '53300' || err.code === '57P03') return true;
+  const msg = (err.message || '').toLowerCase();
+  return (
+    msg.includes('too many clients') ||
+    msg.includes('remaining connection slots') ||
+    msg.includes('timeout exceeded when trying to connect') ||
+    msg.includes('connection terminated unexpectedly')
+  );
+}
+
+async function waitWithJitter(baseMs: number): Promise<void> {
+  const jitter = Math.floor(Math.random() * 120);
+  await new Promise((resolve) => setTimeout(resolve, baseMs + jitter));
+}
+
+async function connectWithRetry(): Promise<PoolClient> {
+  const delays = [250, 600];
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      return await pool.connect();
+    } catch (error) {
+      lastError = error;
+      if (attempt < delays.length && isTransientConnectionError(error)) {
+        await waitWithJitter(delays[attempt]);
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw lastError;
+}
+
 export async function query<T extends QueryResultRow = QueryResultRow>(
   text: string,
   params: unknown[] = []
@@ -56,19 +94,33 @@ export async function query<T extends QueryResultRow = QueryResultRow>(
   if (!isDatabaseConfigured()) {
     throw new Error('DATABASE_NOT_CONFIGURED');
   }
-  try {
-    return await pool.query<T>(text, params);
-  } catch (error) {
-    console.error('Database query failed:', error);
-    throw new Error('A database error occurred. Please try again later.', { cause: error });
+  const delays = [250, 600];
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      return await pool.query<T>(text, params);
+    } catch (error) {
+      if (attempt < delays.length && isTransientConnectionError(error)) {
+        await waitWithJitter(delays[attempt]);
+        continue;
+      }
+      console.error('Database query failed:', error);
+      throw new Error('A database error occurred. Please try again later.', { cause: error });
+    }
   }
+  throw new Error('A database error occurred. Please try again later.');
 }
 
 export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
   if (!isDatabaseConfigured()) {
     throw new Error('DATABASE_NOT_CONFIGURED');
   }
-  const client = await pool.connect();
+  let client: PoolClient;
+  try {
+    client = await connectWithRetry();
+  } catch (error) {
+    console.error('Database connection failed for transaction:', error);
+    throw new Error('Transaction failed. Please try again later.', { cause: error });
+  }
   try {
     await client.query('BEGIN');
     const result = await fn(client);
