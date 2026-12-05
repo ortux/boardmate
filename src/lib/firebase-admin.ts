@@ -1,7 +1,5 @@
 import fs from 'fs';
 import path from 'path';
-import { initializeApp, getApps } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
 
 function resolveFirebaseProjectId(): string | undefined {
   if (process.env.FIREBASE_PROJECT_ID) return process.env.FIREBASE_PROJECT_ID;
@@ -17,9 +15,12 @@ function resolveFirebaseProjectId(): string | undefined {
   return undefined;
 }
 
-if (!getApps().length) {
-  const projectId = resolveFirebaseProjectId();
-  initializeApp(projectId ? { projectId } : undefined);
+export async function verifyFirebaseIdToken(token: string) {
+  const { initializeApp, getApps } = await import('firebase-admin/app');
+  const { getAuth } = await import('firebase-admin/auth');
+  if (!getApps().length) {
+    const projectId = resolveFirebaseProjectId();
+    initializeApp(projectId ? { projectId } : undefined);
+  }
+  return getAuth().verifyIdToken(token);
 }
-
-export const adminAuth = getAuth();

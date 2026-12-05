@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
-import { adminAuth } from '../../lib/firebase-admin.ts';
+import { verifyFirebaseIdToken } from '../../lib/firebase-admin.ts';
 import { User } from '../../types/boardmate.ts';
 import { userRepository } from '../repositories/userRepository.ts';
 
@@ -133,7 +133,7 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
   // 2. Try Firebase ID Token verification (for Google Sign-In)
   if (bearerToken) {
     try {
-      const firebaseDecoded = await adminAuth.verifyIdToken(bearerToken);
+      const firebaseDecoded = await verifyFirebaseIdToken(bearerToken);
       const email = firebaseDecoded.email || `${firebaseDecoded.uid}@users.boardmate.app`;
       const name = firebaseDecoded.name || email.split('@')[0];
       const user = await userRepository.upsertFromFirebase({

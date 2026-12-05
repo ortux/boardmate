@@ -1,16 +1,19 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
+import pg from 'pg';
+import type { Pool as PgPool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 import * as schema from './schema.ts';
 
+const { Pool } = pg;
+
 declare global {
-  var _postgresPool: Pool | undefined;
+  var _postgresPool: PgPool | undefined;
 }
 
 export function isDatabaseConfigured(): boolean {
   return Boolean(process.env.SQL_HOST || process.env.DATABASE_URL || process.env.POSTGRES_URL);
 }
 
-export const createPool = (): Pool => {
+export const createPool = (): PgPool => {
   if (!global._postgresPool) {
     if (process.env.SQL_HOST) {
       global._postgresPool = new Pool({
